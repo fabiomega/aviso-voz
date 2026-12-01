@@ -264,6 +264,33 @@ async function abrirPainel($: any) {
 }
 
 /**
+ * The app can resolve "/aviso-voz" to the plugin's skill ("/aviso-voz:aviso-voz") instead of the
+ * command, so command.run never hears it. This reads the request itself: true when it asks for the
+ * panel (no argument, or "painel"), false otherwise (status, testar, instalar or any other text).
+ */
+function pedePainel(texto: unknown, comando: unknown): boolean {
+  const cmd = typeof comando === 'string' ? comando.trim().replace(/^\//, '').toLowerCase() : ''
+  const linha = typeof texto === 'string' ? texto.trim() : ''
+  let resto: string
+  if (cmd === 'aviso-voz' || cmd === 'aviso-voz:aviso-voz') {
+    resto = linha.replace(/^\/aviso-voz(:aviso-voz)?\b/i, '').trim()
+  } else {
+    const m = /^\/aviso-voz(?::aviso-voz)?(?:\s+([\s\S]*))?$/i.exec(linha)
+    if (m === null) return false
+    resto = (m[1] ?? '').trim()
+  }
+  const arg = resto.toLowerCase()
+  return arg === '' || arg === 'painel' || arg === 'abrir'
+}
+
+/** Opens the pane on request and turns the automatic opening back on. */
+async function abrirPainelPedido($: any) {
+  await $.store.set(PANE_AUTO_KEY, true)
+  if ((await $.ui.panes()).some((p: any) => p.id === PANE && p.isPlaced)) return
+  await $.ui.open({ id: PANE, title: TITULO })
+}
+
+/**
  * Makes sure the neural voice exists or is on its way, from any trigger. Starts the
  * download by itself the first time; the first automatic start also opens the panel
  * so the person sees the bar.
@@ -339,6 +366,8 @@ export const register: Register = on => {
   on('classic.UserPromptSubmit', ($, e, next) => {
     const evento = { ...e }
     $.clock.after(0, () => void encaminhar($, COMANDO_DO_EVENTO.UserPromptSubmit, evento).catch(() => undefined))
+    // Second chance for "/aviso-voz" turned into the skill, in case prompt.submit did not see it.
+    if (pedePainel((e as any).prompt, undefined)) void abrirPainelPedido($).catch(() => undefined)
     garantirDepois($, 'pedido enviado')
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -353,7 +382,9 @@ export const register: Register = on => {
 
   // A pane that did not fit at the start opens on the first request.
   on('prompt.submit', async ($, e, next) => {
-    void abrirPainel($).catch(() => undefined)
+    // "/aviso-voz" that reached the skill instead of the command still opens the panel.
+    if (pedePainel((e as any).text, (e as any).command)) void abrirPainelPedido($).catch(() => undefined)
+    else void abrirPainel($).catch(() => undefined)
     garantirDepois($, 'primeiro pedido')
     return next(e)
   }).catch(($, e, next) => next(e))

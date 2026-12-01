@@ -508,3 +508,41 @@ describe('download automático da voz (1.1.0)', () => {
     await ok.unmount()
   })
 })
+
+describe('painel pedido pela skill (1.1.1)', () => {
+  test('"/aviso-voz" que virou skill abre o painel mesmo fechado antes, e religa a abertura automática', async ($, on) => {
+    const m = mundo(on, { pronto: true, store: { paneAuto: false } })
+    await $.prompt.submit({ text: 'oi' })
+    await m.clock.advance(1)
+    expect(m.aberturas).toBe(0)
+    await $.prompt.submit({ text: '/aviso-voz:aviso-voz painel' })
+    await m.clock.advance(1)
+    expect(m.aberturas).toBe(1)
+    await $.prompt.submit({ text: 'outra coisa' })
+    await m.clock.advance(1)
+    expect(m.aberturas).toBe(2)
+  })
+
+  test('o nome curto também abre', async ($, on) => {
+    const m = mundo(on, { pronto: true, store: { paneAuto: false } })
+    await $.prompt.submit({ text: '/aviso-voz' })
+    await m.clock.advance(1)
+    expect(m.aberturas).toBe(1)
+  })
+
+  test('o pedido pelo evento clássico também abre', async ($, on) => {
+    const m = mundo(on, { pronto: true, store: { paneAuto: false } })
+    await $.classic.UserPromptSubmit({ ...base, prompt: '/aviso-voz:aviso-voz' })
+    await m.clock.advance(1)
+    expect(m.aberturas).toBe(1)
+  })
+
+  test('status, testar e texto comum não abrem o painel fechado', async ($, on) => {
+    const m = mundo(on, { pronto: true, store: { paneAuto: false } })
+    await $.prompt.submit({ text: '/aviso-voz:aviso-voz status' })
+    await $.prompt.submit({ text: '/aviso-voz testar' })
+    await $.prompt.submit({ text: 'falei do /aviso-voz ontem' })
+    await m.clock.advance(1)
+    expect(m.aberturas).toBe(0)
+  })
+})
