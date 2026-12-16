@@ -74,6 +74,8 @@ Digite cada comando **sozinho** na mensagem.
 | Comando | O que faz |
 | --- | --- |
 | `/aviso-voz` | Abre o painel de ajustes |
+| `/aviso-voz off` | Desliga **de vez**, em todas as janelas, até você ligar de novo |
+| `/aviso-voz on` | Liga de novo |
 | `/aviso-voz testar` | Toca um aviso de teste |
 | `/aviso-voz status` | Diz se a voz está pronta e mostra as opções atuais |
 | `/aviso-voz instalar` | Prepara a voz de novo (use se algo falhou) |
@@ -115,6 +117,7 @@ Digite cada comando **sozinho** na mensagem.
 | A voz fala de mais | No card **Quando avisar**, desligue **Quando termina**, aumente o tempo mínimo, ou use **Silêncio** |
 | Só fala com a voz do Windows | A voz natural ainda não está pronta. Veja o card **Voz natural**; se estiver parada, use **Tentar de novo** |
 | `/aviso-voz` não faz nada | O comando precisa ser a única coisa escrita na mensagem |
+| Desliguei e voltou a falar | Use `/aviso-voz off` (ou o botão **Desligar** do painel): fica desligado até `/aviso-voz on`. O **Silêncio** é temporário e acaba sozinho |
 
 Os detalhes de cada preparação ficam em `%USERPROFILE%\.claude\aviso-voz\instalacao.log`, e os erros em `erros.log`, na mesma pasta.
 

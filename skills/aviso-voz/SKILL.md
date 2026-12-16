@@ -18,13 +18,21 @@ O plugin `aviso-voz` cuida de tudo sozinho: ouve o fim de cada resposta (Stop), 
 
 ## Comandos para a pessoa (cada um sozinho na mensagem)
 - `/aviso-voz` abre o painel (voz, nome, quando avisar, repetição, silêncio, tamanho, microfone, testar).
+- `/aviso-voz off` desliga **por completo** e de vez, em todas as janelas, até `/aviso-voz on` (também: desligar, desliga, desativar).
+- `/aviso-voz on` liga de novo (também: ligar, liga, ativar).
 - `/aviso-voz status` mostra se a voz está pronta e as opções.
 - `/aviso-voz testar` toca um aviso de teste.
 - `/aviso-voz instalar` prepara a voz de novo (quando algo falhou).
 
+## Ligar e desligar por completo
+- `/aviso-voz off` e `/aviso-voz on` são tratados pelo próprio plugin, antes de chegar aqui, e valem para todas as janelas até a pessoa mudar.
+- Se mesmo assim a pessoa pedir para **desligar**, **parar de vez**, **pausar de vez** ou **não falar mais**, isso é desligar por completo: rode `PY AVISO desligar` (ou `PY AVISO config ligado false`). **Nunca use `silencio` para isso**: o silêncio acaba sozinho e a voz volta, que é exatamente o que a pessoa não quer.
+- `silencio` é só para "silêncio por X minutos" ou "por um tempo". Para religar: `PY AVISO ligar`.
+
 ## Para mudar uma opção pelo terminal
 Use o Python do runtime (`PY` = o caminho em `runtime\pronto.json`, `AVISO` = `scripts\aviso.py` do plugin):
 - `PY AVISO status`
+- `PY AVISO desligar` (de vez, até `ligar`) e `PY AVISO ligar`
 - `PY AVISO silencio 60` (0 desfaz)
 - `PY AVISO config nome '"Ana"'` (vazio = sem nome)
 - `PY AVISO config voz '"pt-BR-ThalitaMultilingualNeural"'`

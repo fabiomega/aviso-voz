@@ -1,7 +1,7 @@
 // Pure rules of the aviso-voz plugin: paths, settings, runtime state and the
 // built-in-voice fallback. No `$` here, so every rule is testable on its own.
 
-export const VERSAO = '1.1.0'
+export const VERSAO = '1.1.2'
 
 /** The settings aviso.py starts from; config.json holds only what the person changed. */
 export const PADRAO = {
@@ -282,4 +282,45 @@ export function resumoStatus(r: Runtime, cfg: Cfg, agoraSeg: number, isWindows: 
   if (r.fase !== 'pronto') linhas.push('Para preparar a voz de novo: /aviso-voz instalar')
 
   return linhas.join('\n')
+}
+
+const PALAVRAS_LIGAR = ['on', 'ligar', 'liga', 'ativar']
+const PALAVRAS_DESLIGAR = ['off', 'desligar', 'desliga', 'desativar']
+
+/**
+ * The argument of a "/aviso-voz ..." request, lowercased, or undefined when the text is not one.
+ * Reads the command the engine resolved (the plugin's command or its skill) or the typed line itself.
+ */
+export function argumentoAviso(texto: unknown, comando: unknown): string | undefined {
+  const nome =
+    typeof comando === 'string'
+      ? comando
+      : comando !== null && typeof comando === 'object' && typeof (comando as { name?: unknown }).name === 'string'
+        ? String((comando as { name: string }).name)
+        : ''
+  const cmd = nome.trim().replace(/^\//, '').toLowerCase()
+  const linha = typeof texto === 'string' ? texto.trim() : ''
+  if (cmd === 'aviso-voz' || cmd === 'aviso-voz:aviso-voz') {
+    const args = comando !== null && typeof comando === 'object' ? (comando as { args?: unknown }).args : undefined
+    const resto = typeof args === 'string' ? args : linha.replace(/^\/aviso-voz(:aviso-voz)?\b/i, '')
+    return resto.trim().toLowerCase()
+  }
+  const m = /^\/aviso-voz(?::aviso-voz)?(?:\s+([\s\S]*))?$/i.exec(linha)
+  return m === null ? undefined : (m[1] ?? '').trim().toLowerCase()
+}
+
+/** "on" or "off" when the argument asks to turn the whole plugin on or off. */
+export function pedidoLiga(arg: string | undefined): 'on' | 'off' | undefined {
+  if (arg === undefined) return undefined
+  if (PALAVRAS_LIGAR.includes(arg)) return 'on'
+  if (PALAVRAS_DESLIGAR.includes(arg)) return 'off'
+  return undefined
+}
+
+/** What /aviso-voz on and off answer. */
+export function textoLiga(ligar: boolean, jaEstava: boolean): string {
+  if (ligar) {
+    return jaEstava ? 'Aviso por voz já estava ligado.' : 'Aviso por voz ligado.'
+  }
+  return `${jaEstava ? 'Aviso por voz já estava desligado' : 'Aviso por voz desligado'} — continua desligado em todas as janelas até /aviso-voz on.`
 }

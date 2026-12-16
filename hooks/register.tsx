@@ -9,6 +9,7 @@ import {
   PADRAO,
   VERSAO,
   argumentosInstalador,
+  argumentoAviso,
   arquivos,
   barraTexto,
   estadoFalhou,
@@ -21,9 +22,11 @@ import {
   mesclarCfg,
   pastaDados,
   pctDe,
+  pedidoLiga,
   resumoStatus,
   silenciado,
   textoFase,
+  textoLiga,
   textoProgresso,
   type Cfg,
   type Runtime,
@@ -124,10 +127,38 @@ async function runtime($: any, amb: Ambiente): Promise<Runtime> {
 
 /** Read, change one key, write back: aviso.py rereads config.json on every use. */
 async function mudarCfg($: any, amb: Ambiente, chave: string, valor: unknown) {
+  await mudarCfgVarias($, amb, { [chave]: valor })
+}
+
+/**
+ * Reads config.json right before writing and changes only the keys given, so no
+ * window ever writes back an old copy (the file is shared by every window and aviso.py).
+ */
+async function mudarCfgVarias($: any, amb: Ambiente, mudancas: Record<string, unknown>) {
   const atual = (lerJson(await ler($, amb.f.config)) ?? {}) as Record<string, unknown>
   delete atual.so_quando_espera // retired in 1.1.0: the two switches decide now
-  atual[chave] = valor
+  Object.assign(atual, mudancas)
   await $.fs.write(amb.f.config, JSON.stringify(atual, null, 2))
+}
+
+/**
+ * Turns the whole plugin on or off, for every window, until the person says otherwise.
+ * Off also ends any silence, stops what is being said and cancels every pending repetition.
+ */
+async function ligarDesligar($: any, amb: Ambiente, ligar: boolean): Promise<string> {
+  const antes = await lerCfg($, amb)
+  const jaEstava = (antes.ligado !== false) === ligar
+  await mudarCfgVarias($, amb, ligar ? { ligado: true } : { ligado: false, silencio_ate: 0 })
+  if (!ligar && amb.isWindows) {
+    const r = await runtime($, amb)
+    if (r.fase === 'pronto' && r.python !== undefined) {
+      const python = r.python
+      $.clock.after(0, () => void rodarAviso($, amb, python, ['parar', '--todos']).catch(() => undefined))
+    }
+  }
+  $.ui.invalidate('ui.render')
+
+  return textoLiga(ligar, jaEstava)
 }
 
 async function falarReserva($: any, texto: string) {
@@ -259,6 +290,7 @@ function acompanhar($: any, amb: Ambiente) {
 /** Opens the pane unless it is on screen already or the person closed it. */
 async function abrirPainel($: any) {
   if ((await $.store.get(PANE_AUTO_KEY)) === false) return
+  if ((await lerCfg($, await ambiente($))).ligado === false) return
   if ((await $.ui.panes()).some((p: any) => p.id === PANE && p.isPlaced)) return
   await $.ui.open({ id: PANE, title: TITULO })
 }
@@ -298,6 +330,7 @@ async function abrirPainelPedido($: any) {
 async function garantirVoz($: any, motivo: string) {
   const amb = await ambiente($)
   if (amb.isResumo) return
+  if ((await lerCfg($, amb)).ligado === false) return
   if (!amb.isWindows) {
     if ((await $.store.get(AVISO_SO_WINDOWS_KEY)) !== true) {
       await $.store.set(AVISO_SO_WINDOWS_KEY, true)
@@ -336,8 +369,8 @@ export const register: Register = on => {
     const started = await next(e)
     await $.command.register({
       name: 'aviso-voz',
-      description: 'Aviso por voz: abre o painel (instalar · status · testar)',
-      argumentHint: '[instalar | status | testar]',
+      description: 'Aviso por voz: abre o painel (on · off · instalar · status · testar)',
+      argumentHint: '[on | off | instalar | status | testar]',
     })
     // After the start settles, so nothing here delays the session or a surface not ready yet.
     // session.start also fires when the plugin is enabled or reloaded mid-session.
@@ -367,7 +400,10 @@ export const register: Register = on => {
     const evento = { ...e }
     $.clock.after(0, () => void encaminhar($, COMANDO_DO_EVENTO.UserPromptSubmit, evento).catch(() => undefined))
     // Second chance for "/aviso-voz" turned into the skill, in case prompt.submit did not see it.
-    if (pedePainel((e as any).prompt, undefined)) void abrirPainelPedido($).catch(() => undefined)
+    const liga = pedidoLiga(argumentoAviso((e as any).prompt, undefined))
+    if (liga !== undefined) {
+      $.clock.after(0, () => void ambiente($).then(amb => ligarDesligar($, amb, liga === 'on')).catch(() => undefined))
+    } else if (pedePainel((e as any).prompt, undefined)) void abrirPainelPedido($).catch(() => undefined)
     garantirDepois($, 'pedido enviado')
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -382,6 +418,14 @@ export const register: Register = on => {
 
   // A pane that did not fit at the start opens on the first request.
   on('prompt.submit', async ($, e, next) => {
+    // "/aviso-voz on|off" is done here and never reaches the model or the skill (which would
+    // otherwise improvise, e.g. a temporary silence that ends and the voice comes back).
+    const liga = pedidoLiga(argumentoAviso((e as any).text, (e as any).command))
+    if (liga !== undefined) {
+      const texto = await ligarDesligar($, await ambiente($), liga === 'on')
+      $.ui.toast(texto)
+      return { drop: texto }
+    }
     // "/aviso-voz" that reached the skill instead of the command still opens the panel.
     if (pedePainel((e as any).text, (e as any).command)) void abrirPainelPedido($).catch(() => undefined)
     else void abrirPainel($).catch(() => undefined)
@@ -400,6 +444,8 @@ export const register: Register = on => {
     try {
       const amb = await ambiente($)
       const arg = e.args.trim().toLowerCase()
+      const liga = pedidoLiga(arg)
+      if (liga !== undefined) return { text: await ligarDesligar($, amb, liga === 'on') }
       if (arg === 'status') {
         const [r, cfg, agora] = await Promise.all([runtime($, amb), lerCfg($, amb), $.clock.now()])
         return { text: resumoStatus(r, cfg, agora / 1000, amb.isWindows) }
@@ -423,7 +469,7 @@ export const register: Register = on => {
       await $.store.set(PANE_AUTO_KEY, true)
       void $.ui.open({ id: PANE, title: TITULO })
       garantirDepois($, 'painel aberto')
-      return { text: 'Painel do aviso por voz aberto. Também: /aviso-voz status · /aviso-voz testar · /aviso-voz instalar' }
+      return { text: 'Painel do aviso por voz aberto. Também: /aviso-voz on · /aviso-voz off · /aviso-voz status · /aviso-voz testar · /aviso-voz instalar' }
     } catch {
       return { text: 'Aviso por voz: algo falhou agora. Tente /aviso-voz status.' }
     }
@@ -499,9 +545,9 @@ export const register: Register = on => {
             {ligado ? '● ativo' : '○ pausado'}
           </Text>
           {ligado ? (
-            <Button key="toggle" label="Desligar" onPress={() => set('ligado', false, 'Aviso por voz desligado')} />
+            <Button key="toggle" label="Desligar" onPress={async () => $.ui.toast(await ligarDesligar($, amb, false))} />
           ) : (
-            <Button key="toggle" label="Ligar" variant="primary" onPress={() => set('ligado', true, 'Aviso por voz ligado')} />
+            <Button key="toggle" label="Ligar" variant="primary" onPress={async () => $.ui.toast(await ligarDesligar($, amb, true))} />
           )}
         </Box>
       </Box>

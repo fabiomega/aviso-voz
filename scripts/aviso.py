@@ -16,6 +16,8 @@ Comandos (os três primeiros são chamados pelos hooks, lendo o JSON do stdin):
   locutor       processo único que fala a fila (aberto sozinho)
   falar TEXTO   enfileira um texto qualquer
   testar [TXT]  fala agora, fora da fila
+  ligar/on      liga o aviso em todas as janelas
+  desligar/off  desliga de vez (até "ligar") e cala o que estiver falando
   silencio MIN  silêncio por MIN minutos (0 desfaz)
   config K V    muda uma opção (V em JSON)
   status        mostra opções, fila e repetições
@@ -137,6 +139,19 @@ def salvar_cfg(cfg):
     tmp = CFG.with_suffix(".tmp")
     tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(CFG)
+
+
+def mudar_cfg(mudancas):
+    """Relê o config.json na hora e troca só as chaves pedidas, sem regravar padrões nem uma cópia antiga."""
+    try:
+        atual = json.loads(CFG.read_text(encoding="utf-8"))
+        if not isinstance(atual, dict):
+            atual = {}
+    except Exception:
+        atual = {}
+    atual.pop("so_quando_espera", None)
+    atual.update(mudancas)
+    salvar_cfg(atual)
 
 
 def escrever_json(caminho, obj):
@@ -1024,13 +1039,17 @@ def main():
             txt = " ".join(a.args) or chamar(cfg, "este é um teste do aviso por voz.")
             enfileirar("teste", os.getcwd(), txt, "concluido", repetir=False)
         elif a.cmd == "silencio":
-            cfg = carregar_cfg()
-            cfg["silencio_ate"] = time.time() + float(a.args[0]) * 60 if float(a.args[0]) > 0 else 0
-            salvar_cfg(cfg)
+            mudar_cfg({"silencio_ate": time.time() + float(a.args[0]) * 60 if float(a.args[0]) > 0 else 0})
         elif a.cmd == "config":
-            cfg = carregar_cfg()
-            cfg[a.args[0]] = json.loads(a.args[1])
-            salvar_cfg(cfg)
+            mudar_cfg({a.args[0]: json.loads(a.args[1])})
+        elif a.cmd in ("ligar", "on"):
+            mudar_cfg({"ligado": True})
+            print("Aviso por voz ligado.")
+        elif a.cmd in ("desligar", "off"):
+            # Desligar de vez: vale para todas as janelas até "ligar"; cala o que estiver falando.
+            mudar_cfg({"ligado": False, "silencio_ate": 0})
+            cmd_parar(todos=True)
+            print("Aviso por voz desligado até /aviso-voz on.")
         elif a.cmd == "ler-tudo":
             print(json.dumps(carregar_cfg(), ensure_ascii=False))
         elif a.cmd == "ler":

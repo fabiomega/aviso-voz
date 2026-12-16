@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { arquivos, fraseReserva, lerRuntime, mesclarCfg, motivoCalar, pastaDados } from '../hooks/logica'
+import { argumentoAviso, arquivos, fraseReserva, lerRuntime, mesclarCfg, motivoCalar, pastaDados, pedidoLiga } from '../hooks/logica'
 
 type OnFn = Parameters<Parameters<typeof test>[1]>[1]
 
@@ -543,6 +543,74 @@ describe('painel pedido pela skill (1.1.1)', () => {
     await $.prompt.submit({ text: '/aviso-voz testar' })
     await $.prompt.submit({ text: 'falei do /aviso-voz ontem' })
     await m.clock.advance(1)
+    expect(m.aberturas).toBe(0)
+  })
+})
+
+describe('ligar e desligar por completo (1.1.2)', () => {
+  const CFG = `${DADOS}\\config.json`
+  const cfgDe = (m: Mundo) => JSON.parse(m.arquivos[CFG] ?? '{}') as Record<string, unknown>
+  const pararTodos = (m: Mundo) => m.chamadas.some(c => doMotor(c) && c.argv[2] === 'parar' && c.argv[3] === '--todos')
+
+  test('regras: reconhece o pedido pela linha ou pelo comando, e as palavras de on/off', async () => {
+    expect(argumentoAviso('/aviso-voz off', undefined)).toBe('off')
+    expect(argumentoAviso('/aviso-voz:aviso-voz Desligar', undefined)).toBe('desligar')
+    expect(argumentoAviso('qualquer', { name: 'aviso-voz:aviso-voz', args: 'on' })).toBe('on')
+    expect(argumentoAviso('falei do /aviso-voz off ontem', undefined)).toBe(undefined)
+    expect(pedidoLiga('off')).toBe('off')
+    expect(pedidoLiga('desliga')).toBe('off')
+    expect(pedidoLiga('ativar')).toBe('on')
+    expect(pedidoLiga('status')).toBe(undefined)
+  })
+
+  test('/aviso-voz off pelo comando: grava desligado, tira o silêncio e cala tudo', async ($, on) => {
+    const m = mundo(on, { pronto: true, cfg: { ligado: true, nome: 'Ana', silencio_ate: NOW / 1000 + 600 } })
+    const r = await $.command.run({ command: 'aviso-voz', args: 'off' })
+    await m.clock.advance(1)
+    expect(r.text).toContain('desligado')
+    expect(cfgDe(m)).toEqual({ ligado: false, nome: 'Ana', silencio_ate: 0 })
+    expect(pararTodos(m)).toBe(true)
+  })
+
+  test('/aviso-voz off que virou skill: feito no envio e o pedido não chega ao modelo', async ($, on) => {
+    const m = mundo(on, { pronto: true, cfg: { ligado: true } })
+    const r = await $.prompt.submit({ text: '/aviso-voz:aviso-voz off' })
+    await m.clock.advance(1)
+    expect((r as { drop?: string }).drop).toContain('desligado')
+    expect(cfgDe(m).ligado).toBe(false)
+    expect(pararTodos(m)).toBe(true)
+    expect(m.toasts.some(t => t.includes('até /aviso-voz on'))).toBe(true)
+  })
+
+  test('/aviso-voz on religa; repetir é seguro', async ($, on) => {
+    const m = mundo(on, { pronto: true, cfg: { ligado: false } })
+    const a = await $.prompt.submit({ text: '/aviso-voz on' })
+    const b = await $.command.run({ command: 'aviso-voz', args: 'ligar' })
+    expect((a as { drop?: string }).drop).toBe('Aviso por voz ligado.')
+    expect(b.text).toBe('Aviso por voz já estava ligado.')
+    expect(cfgDe(m).ligado).toBe(true)
+    expect(pararTodos(m)).toBe(false)
+  })
+
+  test('status mostra desligado', async ($, on) => {
+    mundo(on, { pronto: true, cfg: { ligado: false } })
+    const r = await $.command.run({ command: 'aviso-voz', args: 'status' })
+    expect(r.text).toContain('desligado')
+  })
+
+  test('outros pedidos passam sem mudar nada', async ($, on) => {
+    const m = mundo(on, { pronto: true, cfg: { ligado: true } })
+    const r = await $.prompt.submit({ text: 'desligar a luz da sala' })
+    expect((r as { text?: string }).text).toBe('desligar a luz da sala')
+    expect(m.escritas[CFG]).toBe(undefined)
+  })
+
+  test('desligado: a voz do Windows fica calada, o painel não abre e nada é baixado sozinho', async ($, on) => {
+    const m = mundo(on, { cfg: { ligado: false } })
+    await $.session.start({ cwd: 'C:\\projeto', surface: 'desktop', isInteractive: true })
+    await $.classic.Notification({ ...base, notification_type: 'permission_prompt', message: 'x' })
+    await m.clock.advance(3000)
+    expect(m.chamadas.length).toBe(0)
     expect(m.aberturas).toBe(0)
   })
 })
